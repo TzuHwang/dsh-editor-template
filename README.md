@@ -11,7 +11,7 @@ Built against `@deepseek-ai/dsh` **0.2.0-rc.2**. DSH APIs used are declared in
 | Package | Face | Role |
 |---|---|---|
 | `@dsh-editor/core` | host + client | `ctx.editor`: engine and scope registries, document sync with disk, view state; host save route |
-| `@dsh-editor/text` | client | CodeMirror 6 engine for `.md`, `.py` and other text files, Markdown preview |
+| `@dsh-editor/text` | client | `ctx.editorText`: CodeMirror 6 engine for `.md`, `.py` and other text files; language, feature and preview registries |
 | `@dsh-editor/layout-main` | client | The layout: the document fills the center, a compact AI chat is a right-sidebar tab |
 | `@dsh-editor/context` | host + client | Tells the AI which file is open and what is selected |
 | `@dsh-editor/bundle` | bundle | The template's own DSH bundle (for trying the template; projects ship their own, see `starter/`) |
@@ -52,10 +52,28 @@ the template.
 ## Extending
 
 ```ts
-// A project's client plugin: inject: ['editor']
+// A project's client plugin: inject: ['editor', 'editorText']
+editorText.languages.register({ id: 'rust', extensions: ['rs'], load: () => import('@codemirror/lang-rust').then(m => m.rust()) })
+editorText.features.register({ id: 'my-keys', extensions: ['md'], create: ({ path }) => keymap.of([/* ... */]) })
+editorText.previews.register({ id: 'csv-table', extensions: ['csv'], render(text, target) { /* ... */ } })
 editor.engines.register({ id: 'odt', extensions: ['odt'], mount(host, binding) { /* ... */ } })
 editor.scopes.register({ id: 'branch', resolveKey: env => /* ... */ null })
 ```
+
+The text engine opens every extension a language or preview claims. A language's `load` may
+return a promise, so a grammar loads only once a file needs it. Features are CodeMirror
+extensions (keymaps, linters, themes) for the listed extensions, or for every text file when
+`extensions` is omitted; they come before the template's defaults, so they win at equal
+precedence. For one extension, a later language or preview shadows an earlier one, the
+template's own included, until it unregisters. Registrations apply to editors mounted after them.
+
+CodeMirror refuses extensions made by a second copy of its modules, so a project does not bundle
+`@codemirror/state`, `view`, `language` and the other modules listed in
+`@dsh-editor/text/package.json#dshEditor.sharedModules`: its build resolves them to
+`require('@dsh-editor/text').codemirror[id]`, declared in `dsh.client.external` (see
+`starter/scripts/build.mjs`). Other CodeMirror packages (`@codemirror/lang-rust`, …) are bundled
+and build on the shared ones. An extension CodeMirror refuses is skipped with a console error
+instead of breaking the editor.
 
 An engine mounts into a DOM element and talks to the document only through its `EngineBinding`
 (`onLocalChange`, `save`, `applyExternal`). Saving, conflict handling and reloads are the core's job.

@@ -1,30 +1,38 @@
 /**
- * The `text` engine: CodeMirror 6 in source mode (design Q4), with a Markdown
- * preview toggle. Framework-free: it owns the DOM it is mounted into.
+ * The `text` engine: CodeMirror 6 in source mode (design Q4), with a preview
+ * toggle where a preview is registered. Framework-free: it owns the DOM it is
+ * mounted into. Languages, features and previews come from the
+ * {@link TextEditorService} registrations.
  */
 import type { EditorEngine, EngineBinding, EngineInstance } from '@dsh-editor/core'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
-import { python } from '@codemirror/lang-python'
 import { bracketMatching, defaultHighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
-import { EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers, type DecorationSet } from '@codemirror/view'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
 import { diffText } from '@dsh-editor/core/diff'
-
-const MARKDOWN = ['md', 'markdown']
-const PYTHON = ['py', 'pyi']
-const PLAIN = ['txt', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'csv', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'css', 'html', 'xml', 'sh', 'ps1', 'rs', 'go', 'java', 'c', 'h', 'cpp', 'hpp', 'sql', 'log']
+import type { TextEditorService } from './registry.ts'
 
 /** How long text that arrived from disk stays highlighted. */
 const FLASH_MS = 2000
 
-function languageFor(extension: string): Extension {
-  if (MARKDOWN.includes(extension)) return markdown()
-  if (PYTHON.includes(extension)) return python()
-  return []
+/**
+ * A registered extension, or nothing if CodeMirror refuses it. The usual cause is a
+ * project bundling its own copy of CodeMirror; one bad registration must not take
+ * every editor down with it.
+ */
+function checked(what: string, extension: Extension): Extension {
+  try {
+    EditorState.create({ extensions: extension })
+    return extension
+  } catch (error) {
+    console.error(`dsh-editor: text ${what} skipped. If CodeMirror reports multiple instances, map the project's @codemirror/* imports to @dsh-editor/text's (starter/scripts/build.mjs).`, error)
+    return []
+  }
+}
+
+function isPromise(value: unknown): value is Promise<Extension> {
+  return typeof (value as { then?: unknown } | null)?.then === 'function'
 }
 
 // Highlight for ranges that changed on disk (e.g. the AI edited them).
@@ -79,9 +87,43 @@ function ensureStyle(document: Document): void {
 /** Disk text in CodeMirror's coordinates, where every line break is one position. */
 const normalize = (text: string): string => text.replace(/\r\n/g, '\n')
 
-function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
+/** The language support for a mount: at once, or once its grammar arrived. */
+function loadLanguage(registry: TextEditorService, extension: string): { now: Extension; later?: Promise<Extension> } {
+  const language = registry.languageFor(extension)
+  if (language?.load === undefined) return { now: [] }
+  const what = `language "${language.id}"`
+  try {
+    const loaded = language.load()
+    if (!isPromise(loaded)) return { now: checked(what, loaded) }
+    return {
+      now: [],
+      later: loaded.then(value => checked(what, value), (error: unknown) => {
+        console.error(`dsh-editor: text ${what} failed to load`, error)
+        return []
+      }),
+    }
+  } catch (error) {
+    console.error(`dsh-editor: text ${what} failed to load`, error)
+    return { now: [] }
+  }
+}
+
+function mount(registry: TextEditorService, host: HTMLElement, binding: EngineBinding): EngineInstance {
   const document = host.ownerDocument
   ensureStyle(document)
+  const context = { path: binding.path, extension: binding.extension }
+  const features = registry.featuresFor(binding.extension).map((feature) => {
+    try {
+      return checked(`feature "${feature.id}"`, feature.create(context))
+    } catch (error) {
+      console.error(`dsh-editor: text feature "${feature.id}" failed`, error)
+      return []
+    }
+  })
+  const languageSlot = new Compartment()
+  const language = loadLanguage(registry, binding.extension)
+  const renderer = registry.previewFor(binding.extension)
+  let destroyed = false
   const root = document.createElement('div')
   root.className = 'dsh-text-engine'
   const body = document.createElement('div')
@@ -123,6 +165,9 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
       doc: binding.initialText,
       extensions: [
         EditorState.lineSeparator.of(binding.lineSeparator),
+        // First: at equal precedence an earlier extension wins, so a project's keymap or
+        // theme overrides the defaults below.
+        features,
         lineNumbers(),
         history(),
         drawSelection(),
@@ -132,7 +177,7 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
         highlightSelectionMatches(),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
-        languageFor(binding.extension),
+        languageSlot.of(language.now),
         flashField,
         theme,
         keymap.of([
@@ -168,10 +213,14 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
     requestAnimationFrame(() => { view.scrollDOM.scrollTop = initial.scrollTop })
   }
 
+  void language.later?.then((loaded) => {
+    if (!destroyed) view.dispatch({ effects: languageSlot.reconfigure(loaded) })
+  })
+
   // A freshly opened file is what the user is looking at: tell the AI right away.
   reportSelection(0)
 
-  root.append(...MARKDOWN.includes(binding.extension) ? [toolbar()] : [], body)
+  root.append(...renderer === undefined ? [] : [toolbar()], body)
   body.append(source, preview)
   host.append(root)
 
@@ -196,8 +245,15 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
   }
 
   function renderPreview(): void {
-    // Workspace files are untrusted: sanitize the rendered HTML.
-    preview.innerHTML = DOMPurify.sanitize(marked.parse(view.state.doc.toString(), { async: false }))
+    if (renderer === undefined) return
+    preview.replaceChildren()
+    try {
+      renderer.render(view.state.doc.toString(), preview)
+    } catch (error) {
+      console.error(`dsh-editor: text preview "${renderer.id}" failed`, error)
+      preview.replaceChildren()
+      preview.textContent = String(error)
+    }
   }
 
   return {
@@ -223,6 +279,7 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
       view.focus()
     },
     destroy() {
+      destroyed = true
       clearTimeout(viewTimer)
       clearTimeout(flashTimer)
       clearTimeout(selectionTimer)
@@ -232,8 +289,13 @@ function mount(host: HTMLElement, binding: EngineBinding): EngineInstance {
   }
 }
 
-export const textEngine: EditorEngine = {
-  id: 'text',
-  extensions: [...MARKDOWN, ...PYTHON, ...PLAIN],
-  mount,
+/** The `text` engine; it opens every extension a language or preview claims. */
+export function createTextEngine(registry: TextEditorService): EditorEngine {
+  return {
+    id: 'text',
+    get extensions() {
+      return registry.claimedExtensions()
+    },
+    mount: (host, binding) => mount(registry, host, binding),
+  }
 }

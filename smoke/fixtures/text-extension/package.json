@@ -1,0 +1,22 @@
+{
+  "name": "dsh-editor-smoke-text-extension",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Smoke-test fixture: a project's language, feature and preview for .smoke files, built on the template's CodeMirror.",
+  "type": "module",
+  "main": "host.js",
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["host.js", "client.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": ["@dsh-editor/text"],
+      "external": ["@dsh-editor/text"]
+    }
+  }
+}

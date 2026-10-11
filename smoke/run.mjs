@@ -72,6 +72,8 @@ writeFileSync(join(workspace, 'notes.md'), '# Notes\r\n\r\nfirst line\r\nsecond 
 writeFileSync(join(workspace, 'script.py'), 'print("hi")\n')
 // Not text: only a self-managed engine (the fixture) can open it.
 writeFileSync(join(workspace, 'data.bin'), new Uint8Array([0x00, 0xff, 0x10]))
+// Text, but only a project's registration (the text-extension fixture) claims the extension.
+writeFileSync(join(workspace, 'notes.smoke'), 'hello smoke\n')
 const overlay = join(temp, 'smoke.patch.yml')
 writeFileSync(overlay, `- id: workspace-controller\n  config:\n    documentsDirectory: '${posix(documents)}'\n`)
 
@@ -81,6 +83,8 @@ dsh(['--profile', 'smoke', '--from-default-profile', 'web', '--dump-config'], { 
 dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'packages', 'bundle'))])
 // An engine registered from outside, as a project does for a format that is not text.
 dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'smoke', 'fixtures', 'self-managed-engine'))])
+// A language, feature and preview registered from outside, on the template's CodeMirror.
+dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'smoke', 'fixtures', 'text-extension'))])
 
 const llm = await startMockLlm(posix(workspace))
 let server
@@ -215,6 +219,22 @@ try {
   check('autosave keeps CRLF and the final newline', await eventually(() => disk('notes.md') === '# Notes\r\n\r\nfirst line edited\r\nsecond line\r\n'), disk('notes.md'))
   writeFileSync(join(workspace, 'notes.md'), `${disk('notes.md')}from disk\r\n`)
   check('a change on disk reaches the editor', await eventually(async () => (await lines.allInnerTexts()).includes('from disk')))
+
+  // ---- a project's text registrations (the text-extension fixture) ----
+  await openFromFiles('notes.smoke')
+  const smokeEditor = center.locator('.cm-editor')
+  check('text: a project\'s language opens its files in the text editor', await eventually(async () =>
+    (await lines.allInnerTexts()).includes('hello smoke')))
+  check('text: its feature, built on the template\'s CodeMirror, applies', await eventually(async () =>
+    await smokeEditor.getAttribute('data-smoke-feature') === 'notes.smoke'))
+  check('text: its grammar, loaded later, reaches the open editor', await eventually(async () =>
+    await smokeEditor.getAttribute('data-smoke-language') === 'loaded'))
+  await center.locator('.dsh-text-engine__bar button').click()
+  check('text: its preview shows beside the source', await eventually(async () =>
+    (await center.getByTestId('smoke-preview').innerText()) === 'HELLO SMOKE'))
+  await center.locator('[role=tab]').filter({ hasText: 'notes.smoke' }).getByRole('button').click()
+  check('text: the feature stays off other files', await eventually(async () =>
+    (await lines.count()) > 2 && await smokeEditor.getAttribute('data-smoke-feature') === null))
 
   // ---- a self-managed engine (the fixture): it reads and saves itself, the core only mounts it ----
   const diskBytes = () => readFileSync(join(workspace, 'data.bin')).toString('hex')
