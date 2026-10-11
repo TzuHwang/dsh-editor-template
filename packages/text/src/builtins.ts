@@ -11,6 +11,7 @@ export const languages: readonly TextLanguage[] = [
   {
     id: 'plain',
     extensions: ['txt', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'csv', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'css', 'html', 'xml', 'sh', 'ps1', 'rs', 'go', 'java', 'c', 'h', 'cpp', 'hpp', 'sql', 'log'],
+    filenames: ['Dockerfile', 'Makefile', 'LICENSE', '.gitignore', '.gitattributes', '.editorconfig', '.env', '.npmrc'],
   },
   { id: 'markdown', extensions: MARKDOWN, load: () => markdown() },
   { id: 'python', extensions: ['py', 'pyi'], load: () => python() },

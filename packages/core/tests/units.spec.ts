@@ -83,6 +83,21 @@ describe('EngineRegistry', () => {
     expect(registry.resolve('a.docx')).toBeUndefined()
   })
 
+  it('resolves whole file names, without case, ahead of extensions', () => {
+    const registry = new EngineRegistry()
+    registry.register({ ...engine('text', ['txt']), filenames: ['Dockerfile', '.gitignore'] })
+    expect(registry.resolve('build/dockerfile')?.id).toBe('text')
+    expect(registry.resolve('.gitignore')?.id).toBe('text')
+    expect(registry.resolve('src/Makefile')).toBeUndefined()
+    // A name is more specific than an extension, whichever registered later.
+    registry.register({ ...engine('cmake', []), filenames: ['CMakeLists.txt'] })
+    const dispose = registry.register(engine('fancy-txt', ['txt']))
+    expect(registry.resolve('CMakeLists.txt')?.id).toBe('cmake')
+    expect(registry.resolve('notes.txt')?.id).toBe('fancy-txt')
+    dispose()
+    expect(registry.resolve('notes.txt')?.id).toBe('text')
+  })
+
   it('extensionOf ignores directories with dots', () => {
     expect(extensionOf('a.b/c')).toBe('')
     expect(extensionOf('a.b/c.TS')).toBe('ts')

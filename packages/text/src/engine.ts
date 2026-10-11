@@ -88,8 +88,8 @@ function ensureStyle(document: Document): void {
 const normalize = (text: string): string => text.replace(/\r\n/g, '\n')
 
 /** The language support for a mount: at once, or once its grammar arrived. */
-function loadLanguage(registry: TextEditorService, extension: string): { now: Extension; later?: Promise<Extension> } {
-  const language = registry.languageFor(extension)
+function loadLanguage(registry: TextEditorService, path: string): { now: Extension; later?: Promise<Extension> } {
+  const language = registry.languageFor(path)
   if (language?.load === undefined) return { now: [] }
   const what = `language "${language.id}"`
   try {
@@ -112,7 +112,7 @@ function mount(registry: TextEditorService, host: HTMLElement, binding: EngineBi
   const document = host.ownerDocument
   ensureStyle(document)
   const context = { path: binding.path, extension: binding.extension }
-  const features = registry.featuresFor(binding.extension).map((feature) => {
+  const features = registry.featuresFor(binding.path).map((feature) => {
     try {
       return checked(`feature "${feature.id}"`, feature.create(context))
     } catch (error) {
@@ -121,8 +121,8 @@ function mount(registry: TextEditorService, host: HTMLElement, binding: EngineBi
     }
   })
   const languageSlot = new Compartment()
-  const language = loadLanguage(registry, binding.extension)
-  const renderer = registry.previewFor(binding.extension)
+  const language = loadLanguage(registry, binding.path)
+  const renderer = registry.previewFor(binding.path)
   let destroyed = false
   const root = document.createElement('div')
   root.className = 'dsh-text-engine'
@@ -289,12 +289,15 @@ function mount(registry: TextEditorService, host: HTMLElement, binding: EngineBi
   }
 }
 
-/** The `text` engine; it opens every extension a language or preview claims. */
+/** The `text` engine; it opens every file name and extension a language or preview claims. */
 export function createTextEngine(registry: TextEditorService): EditorEngine {
   return {
     id: 'text',
     get extensions() {
       return registry.claimedExtensions()
+    },
+    get filenames() {
+      return registry.claimedFilenames()
     },
     mount: (host, binding) => mount(registry, host, binding),
   }

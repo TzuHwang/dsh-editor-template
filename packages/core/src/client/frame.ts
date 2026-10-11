@@ -5,7 +5,7 @@
  * subscriptions of their own).
  */
 import type { DocumentStatus } from '../document.ts'
-import { isSelfManaged, type EngineInstance, type SelfManagedEngine } from '../engines.ts'
+import { extensionOf, isSelfManaged, type EngineInstance, type SelfManagedEngine } from '../engines.ts'
 import type { SessionFileAddress } from '../contract/dsh.ts'
 import type { EditorService } from './service.ts'
 import { toEditorContext, type EditorContext, type SelectionInfo } from '../context.ts'
@@ -71,7 +71,7 @@ export function attachFrame(editor: EditorService, host: HTMLElement, target: Fr
     if (detached) return
     instance = engine.mount(engineHost, {
       path: file.path,
-      extension: file.path.slice(file.path.lastIndexOf('.') + 1).toLowerCase(),
+      extension: extensionOf(file.path),
       initialText: handle.doc.getText(),
       lineSeparator: handle.lineSeparator(),
       initialView: scopeKey === null ? undefined : editor.viewState.get(scopeKey, file.path),
@@ -147,7 +147,7 @@ function attachSelfManaged(
   const instance = engine.mount(engineHost, {
     sessionId: file.sessionId,
     path: file.path,
-    extension: file.path.slice(file.path.lastIndexOf('.') + 1).toLowerCase(),
+    extension: extensionOf(file.path),
     workspaceRoot,
     initialView: scopeKey === null ? undefined : editor.viewState.get(scopeKey, file.path),
     onViewChange: view => { if (scopeKey !== null) editor.viewState.set(scopeKey, file.path, view) },

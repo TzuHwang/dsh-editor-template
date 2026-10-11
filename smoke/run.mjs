@@ -74,6 +74,8 @@ writeFileSync(join(workspace, 'script.py'), 'print("hi")\n')
 writeFileSync(join(workspace, 'data.bin'), new Uint8Array([0x00, 0xff, 0x10]))
 // Text, but only a project's registration (the text-extension fixture) claims the extension.
 writeFileSync(join(workspace, 'notes.smoke'), 'hello smoke\n')
+// No extension: the text engine claims it by name.
+writeFileSync(join(workspace, 'Dockerfile'), 'FROM scratch\n')
 const overlay = join(temp, 'smoke.patch.yml')
 writeFileSync(overlay, `- id: workspace-controller\n  config:\n    documentsDirectory: '${posix(documents)}'\n`)
 
@@ -235,6 +237,11 @@ try {
   await center.locator('[role=tab]').filter({ hasText: 'notes.smoke' }).getByRole('button').click()
   check('text: the feature stays off other files', await eventually(async () =>
     (await lines.count()) > 2 && await smokeEditor.getAttribute('data-smoke-feature') === null))
+  await openFromFiles('Dockerfile')
+  check('text: a file without an extension opens by name', await eventually(async () =>
+    (await lines.allInnerTexts()).includes('FROM scratch')))
+  await center.locator('[role=tab]').filter({ hasText: 'Dockerfile' }).getByRole('button').click()
+  check('back on the text file after the named file', await eventually(async () => (await lines.count()) > 2))
 
   // ---- a self-managed engine (the fixture): it reads and saves itself, the core only mounts it ----
   const diskBytes = () => readFileSync(join(workspace, 'data.bin')).toString('hex')

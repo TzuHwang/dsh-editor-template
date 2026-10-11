@@ -60,12 +60,15 @@ editor.engines.register({ id: 'odt', extensions: ['odt'], mount(host, binding) {
 editor.scopes.register({ id: 'branch', resolveKey: env => /* ... */ null })
 ```
 
-The text engine opens every extension a language or preview claims. A language's `load` may
+The text engine opens every extension a language or preview claims, and every whole file name
+listed in `filenames` (`Dockerfile`, `.gitignore`; matched without case). A language's `load` may
 return a promise, so a grammar loads only once a file needs it. Features are CodeMirror
-extensions (keymaps, linters, themes) for the listed extensions, or for every text file when
-`extensions` is omitted; they come before the template's defaults, so they win at equal
-precedence. For one extension, a later language or preview shadows an earlier one, the
-template's own included, until it unregisters. Registrations apply to editors mounted after them.
+extensions (keymaps, linters, themes) for the listed extensions and file names, or for every text
+file when both are omitted; they come before the template's defaults, so they win at equal
+precedence. For one file, a registration naming it wins over one claiming its extension
+(`CMakeLists.txt` over `txt`); among equals, a later language or preview shadows an earlier one,
+the template's own included, until it unregisters. Registrations apply to editors mounted after
+them. Engines (`editor.engines.register`) take `filenames` the same way.
 
 CodeMirror refuses extensions made by a second copy of its modules, so a project does not bundle
 `@codemirror/state`, `view`, `language` and the other modules listed in
@@ -79,7 +82,7 @@ An engine mounts into a DOM element and talks to the document only through its `
 (`onLocalChange`, `save`, `applyExternal`). Saving, conflict handling and reloads are the core's job.
 
 The core reads and saves text only. An engine for another format (`.odt`, `.docx`, …) registers as
-self-managed and handles its file itself; the core resolves it by extension and mounts it in the
+self-managed and handles its file itself; the core resolves it by name or extension and mounts it in the
 center, and does nothing else for it (no reads, saves, status line or conflict prompt):
 
 ```ts
