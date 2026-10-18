@@ -9,8 +9,12 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib/"],
-  "scripts": { "build": "node ../../scripts/build-package.mjs" },
+  "files": [
+    "lib/"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs"
+  },
   "dsh": {
     "client": {
       "platform": "web",
@@ -22,6 +26,6 @@
     }
   },
   "devDependencies": {
-    "@dsh-editor/core": "workspace:*"
+    "@dsh-editor/core": "github:TzuHwang/dsh-editor-template#v0.1.0-dist&path:/packages/core"
   }
 }

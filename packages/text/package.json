@@ -9,12 +9,18 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib/"],
-  "scripts": { "build": "node ../../scripts/build-package.mjs" },
+  "files": [
+    "lib/"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs"
+  },
   "dsh": {
     "client": {
       "platform": "web",
-      "inject": ["@dsh-editor/core"]
+      "inject": [
+        "@dsh-editor/core"
+      ]
     }
   },
   "devDependencies": {
@@ -25,7 +31,7 @@
     "@codemirror/search": "^6.5.0",
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.38.0",
-    "@dsh-editor/core": "workspace:*",
+    "@dsh-editor/core": "github:TzuHwang/dsh-editor-template#v0.1.0-dist&path:/packages/core",
     "dompurify": "^3.2.0",
     "marked": "^16.0.0"
   }
