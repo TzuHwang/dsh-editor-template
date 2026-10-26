@@ -27,7 +27,8 @@ running in the background:
 - id: dsh-editor-core
   config:
     enabled: true   # false (default): DSH unchanged
-    scope: session  # session (default): each session separately; workspace: all sessions in a workspace
+    scope: workspace # workspace (default): all sessions in a workspace share the open files, so they
+                     # stay in the center when the conversation changes; session: each session separately
     keepTabs: false # false (default): only the active tab's editor is mounted; true: every tab
                     # activated since it opened stays mounted, hidden, so switching back is instant
                     # and keeps undo history, at the cost of memory (heavy editors add up)

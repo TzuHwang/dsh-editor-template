@@ -1,8 +1,9 @@
 /**
  * Scope strategies: which key editor view state is stored under.
  *
- * `session` (default): each session keeps its own view state.
- * `workspace`: every session in one workspace shares it. A project may register its own
+ * `workspace` (default): every session in one workspace shares it, so the open documents stay
+ * when the conversation changes.
+ * `session`: each session keeps its own view state. A project may register its own
  * strategy (e.g. per git branch) and select it by id.
  */
 
@@ -46,8 +47,8 @@ export class ScopeRegistry {
     return [...this.strategies.keys()]
   }
 
-  /** The strategy for an id; an unknown id falls back to `session` (the default) so a stale setting never blanks the editor. */
+  /** The strategy for an id; an unknown id falls back to `workspace` (the default) so a stale setting never blanks the editor. */
   get(id: string): EditorScopeStrategy {
-    return this.strategies.get(id) ?? this.strategies.get(sessionScope.id) ?? sessionScope
+    return this.strategies.get(id) ?? this.strategies.get(workspaceScope.id) ?? workspaceScope
   }
 }

@@ -16,6 +16,18 @@ export interface FrameTarget {
   readonly address: string
   readonly workspaceRoot: string | undefined
   readonly t: Translate
+  /**
+   * The session on screen, when a view outlives the session it opened in (the center keeps its
+   * documents while the conversation changes within a scope): the AI context goes to it.
+   * Without it, or while it is undefined, the context goes to the address's session.
+   */
+  readonly shownSession?: SessionObservable
+}
+
+/** DSH's selected session id, observable. */
+export interface SessionObservable {
+  getSnapshot(): string | undefined
+  subscribe(listener: () => void): () => void
 }
 
 const STYLE = `
@@ -50,7 +62,7 @@ export function attachFrame(editor: EditorService, host: HTMLElement, target: Fr
     root.append(message(document, t('unsupported')))
     return () => root.remove()
   }
-  if (isSelfManaged(engine)) return attachSelfManaged(editor, root, engine, file, target.workspaceRoot)
+  if (isSelfManaged(engine)) return attachSelfManaged(editor, root, engine, file, target)
 
   const status = el(document, 'div', 'dsh-editor-frame__status')
   const banner = el(document, 'div', 'dsh-editor-frame__banner')
@@ -65,7 +77,7 @@ export function attachFrame(editor: EditorService, host: HTMLElement, target: Fr
   let instance: EngineInstance | undefined
   let unsubscribe: (() => void) | undefined
   let detached = false
-  const context = contextReporter(editor, file, root)
+  const context = contextReporter(editor, file, root, target.shownSession)
 
   void handle.ready.then(() => {
     if (detached) return
@@ -138,12 +150,13 @@ function attachSelfManaged(
   root: HTMLElement,
   engine: SelfManagedEngine,
   file: SessionFileAddress,
-  workspaceRoot: string | undefined,
+  target: FrameTarget,
 ): () => void {
+  const { workspaceRoot } = target
   const engineHost = el(root.ownerDocument, 'div', 'dsh-editor-frame__engine')
   root.append(engineHost)
   const scopeKey = editor.scopeKey(file.sessionId, workspaceRoot)
-  const context = contextReporter(editor, file, root)
+  const context = contextReporter(editor, file, root, target.shownSession)
   const instance = engine.mount(engineHost, {
     sessionId: file.sessionId,
     path: file.path,
@@ -170,35 +183,48 @@ function attachSelfManaged(
 }
 
 /**
- * A view's cursor and selection, reported for the AI. A view can be hidden
- * and shown again without remounting (kept tabs); when it shows, its last
- * report speaks for the session again, so the AI sees the file on screen.
+ * A view's cursor and selection, reported for the AI of the session on screen.
+ * A view can be hidden and shown again without remounting (kept tabs), and
+ * can stay while the conversation changes; either way its last report speaks
+ * for the session on screen again, so the AI sees the file on screen.
  */
-function contextReporter(editor: EditorService, file: SessionFileAddress, root: HTMLElement): {
+function contextReporter(editor: EditorService, file: SessionFileAddress, root: HTMLElement, shownSession: SessionObservable | undefined): {
   onSelection(info: SelectionInfo, passive: boolean): void
   release(): void
 } {
   /** This view's identity in the per-session context store. */
   const owner = {}
   let last: EditorContext | undefined
+  const target = (): string => shownSession?.getSnapshot() ?? file.sessionId
+  /** The session this view reports to. */
+  let sessionId = target()
   const visible = (): boolean => root.getClientRects().length > 0
   let shown = visible()
   // Hiding (display: none on an ancestor) and showing again both change the box.
   const observer = new ResizeObserver(() => {
     const now = visible()
-    if (now && !shown && last !== undefined) editor.context.set(file.sessionId, owner, last)
+    if (now && !shown && last !== undefined) editor.context.set(sessionId, owner, last)
     shown = now
   })
   observer.observe(root)
+  // The conversation changed under this view: the new session's AI sees the file, the old one's no longer.
+  const unsubscribe = shownSession?.subscribe(() => {
+    const next = target()
+    if (next === sessionId) return
+    editor.context.release(sessionId, owner)
+    sessionId = next
+    if (last !== undefined && visible()) editor.context.set(sessionId, owner, last)
+  })
   return {
     onSelection(info, passive) {
       last = toEditorContext(file.path, info)
-      if (passive) editor.context.update(file.sessionId, owner, last)
-      else editor.context.set(file.sessionId, owner, last)
+      if (passive) editor.context.update(sessionId, owner, last)
+      else editor.context.set(sessionId, owner, last)
     },
     release() {
       observer.disconnect()
-      editor.context.release(file.sessionId, owner)
+      unsubscribe?.()
+      editor.context.release(sessionId, owner)
     },
   }
 }

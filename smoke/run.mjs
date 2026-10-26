@@ -153,6 +153,8 @@ try {
   server = await boot()
   await openPage(server.url)
   const center = page.getByTestId('dsh-editor-center')
+  // The editor frames live in a layer of their own, laid over the center.
+  const frames = page.getByTestId('dsh-editor-frames')
   await openFromFiles('script.py')
   await page.waitForTimeout(1_500)
   check('off: a file opens in DSH\'s own preview', (await page.locator('.cm-editor').count()) === 0 && (await center.count()) === 0)
@@ -172,8 +174,8 @@ try {
   check('Settings has an Editor mode page', await eventually(async () => (await toggle.count()) > 0))
   check('its nav entry shows the document icon', await eventually(async () =>
     (await page.locator('[data-shortcut-modal="settings"] nav button').filter({ hasText: /^(编辑器模式|Editor mode)$/ }).locator('svg[data-dsh-editor-icon]').count()) > 0))
-  check('sharing defaults to each session separately', await eventually(async () =>
-    /^(每个会话各自独立|Each session separately)$/.test((await page.getByTestId('dsh-editor-settings-scope').innerText()).trim())))
+  check('sharing defaults to all sessions in a workspace', await eventually(async () =>
+    /^(同一工作区的所有会话|All sessions in a workspace)$/.test((await page.getByTestId('dsh-editor-settings-scope').innerText()).trim())))
   const keepTabsSwitch = page.getByTestId('dsh-editor-settings-keep-tabs').getByRole('switch')
   check('keeping tabs open defaults to off', await eventually(async () => (await keepTabsSwitch.getAttribute('aria-checked')) === 'false'))
   const reloaded = page.waitForEvent('load', { timeout: 15_000 }).then(() => true, () => false)
@@ -213,7 +215,7 @@ try {
   await openFromFiles('notes.md')
   check('on: a file opened from the sidebar lands in the center', await eventually(async () =>
     (await center.locator('[role=tab]').allInnerTexts()).some(text => text.includes('notes.md'))))
-  const lines = center.locator('.cm-line')
+  const lines = frames.locator('.cm-line')
   check('on: the file loads in the center editor', await eventually(async () => (await lines.count()) > 2))
   await lines.nth(2).click()
   await page.keyboard.press('End')
@@ -224,16 +226,16 @@ try {
 
   // ---- a project's text registrations (the text-extension fixture) ----
   await openFromFiles('notes.smoke')
-  const smokeEditor = center.locator('.cm-editor')
+  const smokeEditor = frames.locator('.cm-editor')
   check('text: a project\'s language opens its files in the text editor', await eventually(async () =>
     (await lines.allInnerTexts()).includes('hello smoke')))
   check('text: its feature, built on the template\'s CodeMirror, applies', await eventually(async () =>
     await smokeEditor.getAttribute('data-smoke-feature') === 'notes.smoke'))
   check('text: its grammar, loaded later, reaches the open editor', await eventually(async () =>
     await smokeEditor.getAttribute('data-smoke-language') === 'loaded'))
-  await center.locator('.dsh-text-engine__bar button').click()
+  await frames.locator('.dsh-text-engine__bar button').click()
   check('text: its preview shows beside the source', await eventually(async () =>
-    (await center.getByTestId('smoke-preview').innerText()) === 'HELLO SMOKE'))
+    (await frames.getByTestId('smoke-preview').innerText()) === 'HELLO SMOKE'))
   await center.locator('[role=tab]').filter({ hasText: 'notes.smoke' }).getByRole('button').click()
   check('text: the feature stays off other files', await eventually(async () =>
     (await lines.count()) > 2 && await smokeEditor.getAttribute('data-smoke-feature') === null))
@@ -245,13 +247,13 @@ try {
 
   // ---- a self-managed engine (the fixture): it reads and saves itself, the core only mounts it ----
   const diskBytes = () => readFileSync(join(workspace, 'data.bin')).toString('hex')
-  const shownBytes = center.getByTestId('smoke-bin-bytes')
-  const append = () => center.getByTestId('smoke-bin-append').click()
+  const shownBytes = frames.getByTestId('smoke-bin-bytes')
+  const append = () => frames.getByTestId('smoke-bin-append').click()
   const notesTab = () => center.locator('[role=tab]').filter({ hasText: 'notes.md' }).click()
   await openFromFiles('data.bin')
   check('self-managed: a file that is not text opens in its engine in the center', await eventually(async () =>
     (await shownBytes.count()) > 0 && (await shownBytes.innerText()) === '00 ff 10'))
-  check('self-managed: the core shows no status line for it', (await center.getByTestId('dsh-editor-status').count()) === 0)
+  check('self-managed: the core shows no status line for it', (await frames.getByTestId('dsh-editor-status').count()) === 0)
   await append()
   await page.waitForTimeout(1_000)
   check('self-managed: the core does not save it on its own', diskBytes() === '00ff10', diskBytes())
@@ -270,7 +272,7 @@ try {
   check('self-managed: switching tabs waits for its save', await eventually(() => diskBytes() === '00ff102a2a'), diskBytes())
   check('self-managed: its element stays in the page until then', await keptWhileClosing() === true)
   check('self-managed: and then removes it', await eventually(async () =>
-    (await center.locator('.dsh-editor-frame').count()) === 1 && (await shownBytes.count()) === 0))
+    (await frames.locator('.dsh-editor-frame').count()) === 1 && (await shownBytes.count()) === 0))
   check('back on the text file', await eventually(async () => (await lines.count()) > 2))
   await openFromFiles('data.bin')
   check('self-managed: it opens again', await eventually(async () => (await shownBytes.count()) > 0 && (await shownBytes.innerText()) === '00 ff 10 2a 2a'))
@@ -308,7 +310,7 @@ try {
 
   await sendFromChat('TRIGGER_EDIT')
   check('an AI edit reaches the center editor', await eventually(async () =>
-    (await center.locator('.cm-line').allInnerTexts()).includes('written by the AI')), 15_000)
+    (await frames.locator('.cm-line').allInnerTexts()).includes('written by the AI')), 15_000)
   check('the AI edit is on disk', disk('notes.md') === AI_EDIT_TEXT, disk('notes.md'))
 
   // ---- keep tabs open: inactive tabs stay mounted, hidden ----
@@ -331,6 +333,15 @@ try {
   check('keep tabs: switching back shows the same view, not a new one', await eventually(async () =>
     await shownBytes.isVisible() && await page.evaluate(() => window.__smokeMounts) === mounts))
   check('keep tabs: the AI context follows the shown tab', await eventually(async () => (await chip.innerText()).includes('data.bin')))
+
+  // ---- the documents stay while the conversation changes within the workspace ----
+  console.log('new session')
+  const opened = await page.evaluate(() => window.__smokeMounts)
+  await page.getByText(/^(新会话|New session)$/).first().click()
+  check('new session: the open documents stay in the center', await eventually(async () =>
+    (await center.count()) > 0 && (await center.locator('[role=tab]').allInnerTexts()).some(text => text.includes('data.bin')) && await shownBytes.isVisible()))
+  check('new session: the same view, not reloaded', await page.evaluate(() => window.__smokeMounts) === opened)
+  check('new session: its AI context is the file on screen', await eventually(async () => (await chip.innerText()).includes('data.bin')))
 
   check('no uncaught page errors', errors.length === 0, errors)
 } catch (error) {

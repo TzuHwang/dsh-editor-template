@@ -42,7 +42,7 @@ export interface EditorSettings {
   readonly keepTabs: boolean
 }
 
-export const DEFAULT_SETTINGS: EditorSettings = { enabled: false, scope: sessionScope.id, keepTabs: false }
+export const DEFAULT_SETTINGS: EditorSettings = { enabled: false, scope: workspaceScope.id, keepTabs: false }
 
 export class EditorService {
   readonly engines = new EngineRegistry()
@@ -59,8 +59,8 @@ export class EditorService {
   constructor(private readonly files: WorkspaceFilesRemote, storage: Storage | undefined) {
     this.viewState = new ViewStateStore(storage)
     // Registration order is the order the settings page offers them.
-    this.scopes.register(sessionScope)
     this.scopes.register(workspaceScope)
+    this.scopes.register(sessionScope)
   }
 
   /** Settings: everything visible registers only once these are known and `enabled` is on. */

@@ -105,14 +105,14 @@ describe('EngineRegistry', () => {
 })
 
 describe('ScopeRegistry', () => {
-  it('resolves keys per strategy and falls back to session for unknown ids', () => {
+  it('resolves keys per strategy and falls back to workspace for unknown ids', () => {
     const registry = new ScopeRegistry()
     registry.register(workspaceScope)
     registry.register(sessionScope)
     const env = { workspaceRoot: 'C:/ws', sessionId: 's1' }
     expect(registry.get('workspace').resolveKey(env)).toBe('workspace:C:/ws')
     expect(registry.get('session').resolveKey(env)).toBe('session:s1')
-    expect(registry.get('nope').id).toBe('session')
+    expect(registry.get('nope').id).toBe('workspace')
     expect(registry.get('workspace').resolveKey({ workspaceRoot: undefined, sessionId: 's1' })).toBeNull()
   })
 
@@ -180,6 +180,23 @@ describe('ViewStateStore tabs', () => {
       removeItem: key => { data.delete(key) },
     }
   }
+
+  it('seeds a scope with nothing stored from the first source with open tabs', () => {
+    const data = new Map<string, string>()
+    const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) }, removeItem: (key: string) => { data.delete(key) } }
+    const before = new ViewStateStore(storage)
+    before.openTab('session:old', 'a.odt')
+    const store = new ViewStateStore(storage)
+    store.seed('workspace:w', ['session:new', 'session:old'])
+    store.ensureTabs('workspace:w')
+    expect(store.getTabsSnapshot()['workspace:w']).toEqual({ open: ['a.odt'], active: 'a.odt' })
+    // A scope with its own state keeps it.
+    store.closeTab('workspace:w', 'a.odt')
+    const later = new ViewStateStore(storage)
+    later.seed('workspace:w', ['session:old'])
+    later.ensureTabs('workspace:w')
+    expect(later.getTabsSnapshot()['workspace:w']).toEqual({ open: [], active: null })
+  })
 
   it('opens, activates and closes tabs, persisting them with the scope', () => {
     const storage = memory()

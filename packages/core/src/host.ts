@@ -32,8 +32,8 @@ export const Config = z.object({
   enabled: z.boolean().default(false)
     .description('Editor mode: the document in the center, the AI chat on the right. Off: DSH is unchanged. Takes effect after a reload.')
     .volatile(),
-  scope: z.string().default('session')
-    .description('Which sessions share open files and cursor positions: session (each separately) or workspace (all sessions in a workspace). Takes effect after a reload.')
+  scope: z.string().default('workspace')
+    .description('Which sessions share open files and cursor positions: workspace (all sessions in a workspace; the open files stay when the conversation changes) or session (each separately). Takes effect after a reload.')
     .volatile(),
   keepTabs: z.boolean().default(false)
     .description('Keep open tabs\' editors running in the background: switching tabs is instant and keeps undo history, at the cost of memory. Takes effect after a reload.')
