@@ -11,11 +11,11 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { EditorContext } from '@dsh-editor/core'
+import type { EditorContext, WebServer } from '@dsh-editor/core'
 import { CONTEXT_ROUTE, SOURCE_KIND, renderContext, type ContextRequest } from './render.ts'
 
 export const name = 'dsh-editor-context'
-export const inject = ['webServer', 'connection', 'agents', 'sessionProjections']
+export const inject = ['webServer', 'agents', 'sessionProjections']
 
 const PROJECTION_KEY = 'dshEditorContext'
 
@@ -51,8 +51,7 @@ interface HostContext {
     }): unknown
     stateOf(session: Session, key: string): ProjectionState
   }
-  webServer: { register(route: { kind: 'exact'; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }): () => void }
-  connection: { requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined }
+  webServer: WebServer
 }
 
 function deepFreeze<T>(value: T): T {
@@ -131,11 +130,11 @@ export function apply(ctx: HostContext): void {
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
+    auth: 'required',
     path: CONTEXT_ROUTE,
-    handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        res.statusCode = rejection
+    handler: async (req, res, peer) => {
+      if (peer?.principal.kind !== 'owner') {
+        res.statusCode = 403
         res.end()
         return
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSessionFileAddress } from '../src/contract/dsh.ts'
+import { parseSessionFileAddress, workspacePath } from '../src/contract/dsh.ts'
 import { diffText } from '../src/diff.ts'
 import { EngineRegistry, extensionOf, isSelfManaged, type EditorEngine, type SelfManagedEngine } from '../src/engines.ts'
 import { ScopeRegistry, sessionScope, workspaceScope } from '../src/scopes.ts'
@@ -158,6 +158,21 @@ describe('ViewStateStore', () => {
     const store = new ViewStateStore(broken)
     store.set('s', 'a.md', { anchor: 0, head: 0, scrollTop: 0 })
     expect(store.get('s', 'a.md')).toEqual({ anchor: 0, head: 0, scrollTop: 0 })
+  })
+})
+
+describe('workspacePath', () => {
+  it('makes a path inside the workspace relative', () => {
+    expect(workspacePath('C:/work/docs/a.md', 'C:\\work')).toBe('docs/a.md')
+    expect(workspacePath('c:/Work/a.md', 'C:\\work\\')).toBe('a.md')
+    expect(workspacePath('/home/me/a.md', '/home/me')).toBe('a.md')
+  })
+  it('keeps every other path as given', () => {
+    expect(workspacePath('docs/a.md', 'C:\\work')).toBe('docs/a.md')
+    expect(workspacePath('C:/work2/a.md', 'C:\\work')).toBe('C:/work2/a.md')
+    expect(workspacePath('C:/work/../a.md', 'C:\\work')).toBe('C:/work/../a.md')
+    expect(workspacePath('/home/Me/a.md', '/home/me')).toBe('/home/Me/a.md')
+    expect(workspacePath('C:/work/a.md', undefined)).toBe('C:/work/a.md')
   })
 })
 

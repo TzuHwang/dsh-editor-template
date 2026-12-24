@@ -3,7 +3,7 @@
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin template: a text
 editor with an AI chat beside it. Projects depend on these packages and extend them by registration.
 
-Built against `@deepseek-ai/dsh` **0.2.0-rc.2**. DSH APIs used are declared in
+Built against `@deepseek-ai/dsh` **0.3.0-rc.5**. DSH APIs used are declared in
 [`packages/core/src/contract/dsh.ts`](packages/core/src/contract/dsh.ts); audit that file when upgrading DSH.
 
 ## Packages
@@ -155,6 +155,6 @@ A project replaces the last line with its own package (`pnpm install-command` in
   added on the step a user message enters and only when it changed since the last one in the
   session. The browser mirrors it to the host via `POST /dsh-editor/context`, because DSH 0.2 has
   no client hook on outgoing messages. A selection is cut to 2000 characters.
-- DSH 0.2 offers no write API to plugins, so saving uses the authenticated route
+- DSH 0.3 offers no write API to plugins, so saving uses the authenticated route
   `POST /dsh-editor/write`, confined to the session's workspace. It is untested on the DSH
   desktop app, which reaches routes through an IPC bridge.

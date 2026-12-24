@@ -244,9 +244,10 @@ function mount(ctx: CordisContext, editor: EditorService): () => void {
   const openInCenter = (sessionId: string, address: string): void => {
     const file = editor.parseAddress(address)
     if (file === undefined) return
-    const key = editor.scopeKey(sessionId, workspaceRootOf(sessionId))
+    const root = workspaceRootOf(sessionId)
+    const key = editor.scopeKey(sessionId, root)
     if (key === null) return
-    editor.viewState.openTab(key, file.path)
+    editor.viewState.openTab(key, editor.workspacePath(file.path, root))
     if (mode === 'full') back()
   }
   disposers.push(tabs.register({

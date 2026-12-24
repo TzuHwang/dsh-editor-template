@@ -3,7 +3,7 @@
  * (A: right-sidebar tab, B: center). Documents are reference-counted so two
  * views of one file share one sync state.
  */
-import { parseSessionFileAddress, sessionFileAddress, type SessionFileAddress, type WorkspaceFilesRemote } from '../contract/dsh.ts'
+import { parseSessionFileAddress, sessionFileAddress, workspacePath, type SessionFileAddress, type WorkspaceFilesRemote } from '../contract/dsh.ts'
 import { DocumentSync, type DiskText, type DocumentIO, type WriteResult } from '../document.ts'
 import { EngineRegistry } from '../engines.ts'
 import { ScopeRegistry, sessionScope, workspaceScope } from '../scopes.ts'
@@ -96,6 +96,11 @@ export class EditorService {
   /** Parse a `dsh-resource://file/session/…` address; undefined for anything else. */
   parseAddress(address: string): SessionFileAddress | undefined {
     return parseSessionFileAddress(address)
+  }
+
+  /** The path to open a tab with: relative to the workspace when inside it, else as given. */
+  workspacePath(path: string, workspaceRoot: string | undefined): string {
+    return workspacePath(path, workspaceRoot)
   }
 
   /** The address of a workspace path in a session (inverse of `parseAddress`). */

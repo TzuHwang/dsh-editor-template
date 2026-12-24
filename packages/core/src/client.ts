@@ -7,7 +7,7 @@ import type { CordisContext, WorkspaceFilesRemote } from './contract/dsh.ts'
 import { DEFAULT_SETTINGS, EditorService, type EditorSettings } from './client/service.ts'
 import { SettingsSection, type ConfigFormSnapshot } from './client/settings-section.tsx'
 import { en, zh } from './client/locales.ts'
-import { decorateSettingsNav } from './client/nav-icon.ts'
+import { NavIcon } from './client/nav-icon.tsx'
 
 export const name = 'dsh-editor-core'
 export const inject = ['remote', 'remote.workspaceFiles', 'locale', 'slots']
@@ -95,7 +95,11 @@ export function apply(ctx: CordisContext): void {
       },
       SettingsSection as (props: never) => unknown,
     ))), 'dsh-editor: settings page')
-    ctx.effect(() => decorateSettingsNav(document, () => t('settings.nav')), 'dsh-editor: settings nav icon')
+    // DSH matches the icon to the page by id.
+    ctx.effect(() => slots.inject('settings.section.icon', () => slots.register(
+      { name: 'settings.section.icon', id: 'dsh-editor' },
+      NavIcon as (props: never) => unknown,
+    )), 'dsh-editor: settings nav icon')
   }
 
   ctx.effect(() => ctx.reflect.provide('editor', service), 'dsh-editor: editor service')

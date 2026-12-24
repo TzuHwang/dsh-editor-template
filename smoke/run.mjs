@@ -139,6 +139,13 @@ async function openFromFiles(name) {
   await entry.last().click()
 }
 
+/** Settings (in the More menu at the foot of DSH's sidebar), on the Editor mode page. */
+async function openEditorSettings() {
+  await page.getByText(/^(更多|More)$/).last().click()
+  await page.getByRole('menuitem', { name: /^(设置|Settings)/ }).click()
+  await page.locator('[data-shortcut-modal="settings"] nav button').filter({ hasText: /^(编辑器模式|Editor mode)$/ }).click()
+}
+
 const composer = () => page.locator('[contenteditable=true]').filter({ hasNot: page.locator('.cm-line') }).last()
 
 try {
@@ -151,6 +158,11 @@ try {
   // ---- installed but not enabled: DSH unchanged ----
   console.log('off (default)')
   server = await boot()
+  // The editor's host routes write files and feed the AI: no credentials, no access.
+  for (const route of ['/dsh-editor/write', '/dsh-editor/context']) {
+    const { status } = await fetch(new URL(route, server.url), { method: 'POST', body: '{}' })
+    check(`a request without credentials is refused: ${route}`, status === 401 || status === 403, status)
+  }
   await openPage(server.url)
   const center = page.getByTestId('dsh-editor-center')
   // The editor frames live in a layer of their own, laid over the center.
@@ -168,8 +180,7 @@ try {
 
   // ---- turn the editor on in Settings → Editor mode ----
   console.log('settings → on')
-  await page.getByText(/^(设置|Settings)$/).last().click()
-  await page.getByText(/^(编辑器模式|Editor mode)$/).first().click()
+  await openEditorSettings()
   const toggle = page.getByTestId('dsh-editor-settings-toggle')
   check('Settings has an Editor mode page', await eventually(async () => (await toggle.count()) > 0))
   check('its nav entry shows the document icon', await eventually(async () =>
@@ -315,8 +326,7 @@ try {
 
   // ---- keep tabs open: inactive tabs stay mounted, hidden ----
   console.log('keep tabs')
-  await page.getByText(/^(设置|Settings)$/).last().click()
-  await page.getByText(/^(编辑器模式|Editor mode)$/).first().click()
+  await openEditorSettings()
   await keepTabsSwitch.click()
   check('keeping tabs open saves to the profile', await eventually(() => /keepTabs: true/.test(readFileSync(join(home, 'profiles', 'smoke', 'cordis.patch.yml'), 'utf8'))))
   await openPage(server.url)

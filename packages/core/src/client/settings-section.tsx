@@ -4,7 +4,7 @@
  * through its config form, and apply on the next page load: turning editor
  * mode on or off saves and reloads at once; other changes offer a reload.
  */
-import { IconChevronDownOutlineRegular, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Translate } from './frame.ts'
 import type { EditorSettings } from './service.ts'
