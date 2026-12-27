@@ -72,6 +72,10 @@ writeFileSync(join(workspace, 'notes.md'), '# Notes\r\n\r\nfirst line\r\nsecond 
 writeFileSync(join(workspace, 'script.py'), 'print("hi")\n')
 // Not text: only a self-managed engine (the fixture) can open it.
 writeFileSync(join(workspace, 'data.bin'), new Uint8Array([0x00, 0xff, 0x10]))
+// Text, but only a project's registration (the text-extension fixture) claims the extension.
+writeFileSync(join(workspace, 'notes.smoke'), 'hello smoke\n')
+// No extension: the text engine claims it by name.
+writeFileSync(join(workspace, 'Dockerfile'), 'FROM scratch\n')
 const overlay = join(temp, 'smoke.patch.yml')
 writeFileSync(overlay, `- id: workspace-controller\n  config:\n    documentsDirectory: '${posix(documents)}'\n`)
 
@@ -81,6 +85,8 @@ dsh(['--profile', 'smoke', '--from-default-profile', 'web', '--dump-config'], { 
 dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'packages', 'bundle'))])
 // An engine registered from outside, as a project does for a format that is not text.
 dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'smoke', 'fixtures', 'self-managed-engine'))])
+// A language, feature and preview registered from outside, on the template's CodeMirror.
+dsh(['plugin', '--profile', 'smoke', 'add', posix(join(root, 'smoke', 'fixtures', 'text-extension'))])
 
 const llm = await startMockLlm(posix(workspace))
 let server
@@ -133,6 +139,13 @@ async function openFromFiles(name) {
   await entry.last().click()
 }
 
+/** Settings (in the More menu at the foot of DSH's sidebar), on the Editor mode page. */
+async function openEditorSettings() {
+  await page.getByText(/^(更多|More)$/).last().click()
+  await page.getByRole('menuitem', { name: /^(设置|Settings)/ }).click()
+  await page.locator('[data-shortcut-modal="settings"] nav button').filter({ hasText: /^(编辑器模式|Editor mode)$/ }).click()
+}
+
 const composer = () => page.locator('[contenteditable=true]').filter({ hasNot: page.locator('.cm-line') }).last()
 
 try {
@@ -145,8 +158,15 @@ try {
   // ---- installed but not enabled: DSH unchanged ----
   console.log('off (default)')
   server = await boot()
+  // The editor's host routes write files and feed the AI: no credentials, no access.
+  for (const route of ['/dsh-editor/write', '/dsh-editor/context']) {
+    const { status } = await fetch(new URL(route, server.url), { method: 'POST', body: '{}' })
+    check(`a request without credentials is refused: ${route}`, status === 401 || status === 403, status)
+  }
   await openPage(server.url)
   const center = page.getByTestId('dsh-editor-center')
+  // The editor frames live in a layer of their own, laid over the center.
+  const frames = page.getByTestId('dsh-editor-frames')
   await openFromFiles('script.py')
   await page.waitForTimeout(1_500)
   check('off: a file opens in DSH\'s own preview', (await page.locator('.cm-editor').count()) === 0 && (await center.count()) === 0)
@@ -160,14 +180,13 @@ try {
 
   // ---- turn the editor on in Settings → Editor mode ----
   console.log('settings → on')
-  await page.getByText(/^(设置|Settings)$/).last().click()
-  await page.getByText(/^(编辑器模式|Editor mode)$/).first().click()
+  await openEditorSettings()
   const toggle = page.getByTestId('dsh-editor-settings-toggle')
   check('Settings has an Editor mode page', await eventually(async () => (await toggle.count()) > 0))
   check('its nav entry shows the document icon', await eventually(async () =>
     (await page.locator('[data-shortcut-modal="settings"] nav button').filter({ hasText: /^(编辑器模式|Editor mode)$/ }).locator('svg[data-dsh-editor-icon]').count()) > 0))
-  check('sharing defaults to each session separately', await eventually(async () =>
-    /^(每个会话各自独立|Each session separately)$/.test((await page.getByTestId('dsh-editor-settings-scope').innerText()).trim())))
+  check('sharing defaults to all sessions in a workspace', await eventually(async () =>
+    /^(同一工作区的所有会话|All sessions in a workspace)$/.test((await page.getByTestId('dsh-editor-settings-scope').innerText()).trim())))
   const keepTabsSwitch = page.getByTestId('dsh-editor-settings-keep-tabs').getByRole('switch')
   check('keeping tabs open defaults to off', await eventually(async () => (await keepTabsSwitch.getAttribute('aria-checked')) === 'false'))
   const reloaded = page.waitForEvent('load', { timeout: 15_000 }).then(() => true, () => false)
@@ -207,7 +226,7 @@ try {
   await openFromFiles('notes.md')
   check('on: a file opened from the sidebar lands in the center', await eventually(async () =>
     (await center.locator('[role=tab]').allInnerTexts()).some(text => text.includes('notes.md'))))
-  const lines = center.locator('.cm-line')
+  const lines = frames.locator('.cm-line')
   check('on: the file loads in the center editor', await eventually(async () => (await lines.count()) > 2))
   await lines.nth(2).click()
   await page.keyboard.press('End')
@@ -216,15 +235,36 @@ try {
   writeFileSync(join(workspace, 'notes.md'), `${disk('notes.md')}from disk\r\n`)
   check('a change on disk reaches the editor', await eventually(async () => (await lines.allInnerTexts()).includes('from disk')))
 
+  // ---- a project's text registrations (the text-extension fixture) ----
+  await openFromFiles('notes.smoke')
+  const smokeEditor = frames.locator('.cm-editor')
+  check('text: a project\'s language opens its files in the text editor', await eventually(async () =>
+    (await lines.allInnerTexts()).includes('hello smoke')))
+  check('text: its feature, built on the template\'s CodeMirror, applies', await eventually(async () =>
+    await smokeEditor.getAttribute('data-smoke-feature') === 'notes.smoke'))
+  check('text: its grammar, loaded later, reaches the open editor', await eventually(async () =>
+    await smokeEditor.getAttribute('data-smoke-language') === 'loaded'))
+  await frames.locator('.dsh-text-engine__bar button').click()
+  check('text: its preview shows beside the source', await eventually(async () =>
+    (await frames.getByTestId('smoke-preview').innerText()) === 'HELLO SMOKE'))
+  await center.locator('[role=tab]').filter({ hasText: 'notes.smoke' }).getByRole('button').click()
+  check('text: the feature stays off other files', await eventually(async () =>
+    (await lines.count()) > 2 && await smokeEditor.getAttribute('data-smoke-feature') === null))
+  await openFromFiles('Dockerfile')
+  check('text: a file without an extension opens by name', await eventually(async () =>
+    (await lines.allInnerTexts()).includes('FROM scratch')))
+  await center.locator('[role=tab]').filter({ hasText: 'Dockerfile' }).getByRole('button').click()
+  check('back on the text file after the named file', await eventually(async () => (await lines.count()) > 2))
+
   // ---- a self-managed engine (the fixture): it reads and saves itself, the core only mounts it ----
   const diskBytes = () => readFileSync(join(workspace, 'data.bin')).toString('hex')
-  const shownBytes = center.getByTestId('smoke-bin-bytes')
-  const append = () => center.getByTestId('smoke-bin-append').click()
+  const shownBytes = frames.getByTestId('smoke-bin-bytes')
+  const append = () => frames.getByTestId('smoke-bin-append').click()
   const notesTab = () => center.locator('[role=tab]').filter({ hasText: 'notes.md' }).click()
   await openFromFiles('data.bin')
   check('self-managed: a file that is not text opens in its engine in the center', await eventually(async () =>
     (await shownBytes.count()) > 0 && (await shownBytes.innerText()) === '00 ff 10'))
-  check('self-managed: the core shows no status line for it', (await center.getByTestId('dsh-editor-status').count()) === 0)
+  check('self-managed: the core shows no status line for it', (await frames.getByTestId('dsh-editor-status').count()) === 0)
   await append()
   await page.waitForTimeout(1_000)
   check('self-managed: the core does not save it on its own', diskBytes() === '00ff10', diskBytes())
@@ -243,7 +283,7 @@ try {
   check('self-managed: switching tabs waits for its save', await eventually(() => diskBytes() === '00ff102a2a'), diskBytes())
   check('self-managed: its element stays in the page until then', await keptWhileClosing() === true)
   check('self-managed: and then removes it', await eventually(async () =>
-    (await center.locator('.dsh-editor-frame').count()) === 1 && (await shownBytes.count()) === 0))
+    (await frames.locator('.dsh-editor-frame').count()) === 1 && (await shownBytes.count()) === 0))
   check('back on the text file', await eventually(async () => (await lines.count()) > 2))
   await openFromFiles('data.bin')
   check('self-managed: it opens again', await eventually(async () => (await shownBytes.count()) > 0 && (await shownBytes.innerText()) === '00 ff 10 2a 2a'))
@@ -281,13 +321,12 @@ try {
 
   await sendFromChat('TRIGGER_EDIT')
   check('an AI edit reaches the center editor', await eventually(async () =>
-    (await center.locator('.cm-line').allInnerTexts()).includes('written by the AI')), 15_000)
+    (await frames.locator('.cm-line').allInnerTexts()).includes('written by the AI')), 15_000)
   check('the AI edit is on disk', disk('notes.md') === AI_EDIT_TEXT, disk('notes.md'))
 
   // ---- keep tabs open: inactive tabs stay mounted, hidden ----
   console.log('keep tabs')
-  await page.getByText(/^(设置|Settings)$/).last().click()
-  await page.getByText(/^(编辑器模式|Editor mode)$/).first().click()
+  await openEditorSettings()
   await keepTabsSwitch.click()
   check('keeping tabs open saves to the profile', await eventually(() => /keepTabs: true/.test(readFileSync(join(home, 'profiles', 'smoke', 'cordis.patch.yml'), 'utf8'))))
   await openPage(server.url)
@@ -304,6 +343,15 @@ try {
   check('keep tabs: switching back shows the same view, not a new one', await eventually(async () =>
     await shownBytes.isVisible() && await page.evaluate(() => window.__smokeMounts) === mounts))
   check('keep tabs: the AI context follows the shown tab', await eventually(async () => (await chip.innerText()).includes('data.bin')))
+
+  // ---- the documents stay while the conversation changes within the workspace ----
+  console.log('new session')
+  const opened = await page.evaluate(() => window.__smokeMounts)
+  await page.getByText(/^(新会话|New session)$/).first().click()
+  check('new session: the open documents stay in the center', await eventually(async () =>
+    (await center.count()) > 0 && (await center.locator('[role=tab]').allInnerTexts()).some(text => text.includes('data.bin')) && await shownBytes.isVisible()))
+  check('new session: the same view, not reloaded', await page.evaluate(() => window.__smokeMounts) === opened)
+  check('new session: its AI context is the file on screen', await eventually(async () => (await chip.innerText()).includes('data.bin')))
 
   check('no uncaught page errors', errors.length === 0, errors)
 } catch (error) {

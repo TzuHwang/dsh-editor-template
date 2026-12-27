@@ -14,6 +14,7 @@
       "default": "./lib/client.js"
     },
     "./diff": "./src/diff.ts",
+    "./engines": "./src/engines.ts",
     "./context": "./src/context.ts",
     "./kinds": "./src/kinds.ts",
     "./package.json": "./package.json"

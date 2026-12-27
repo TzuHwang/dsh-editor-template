@@ -3,7 +3,7 @@
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin template: a text
 editor with an AI chat beside it. Projects depend on these packages and extend them by registration.
 
-Built against `@deepseek-ai/dsh` **0.2.0-rc.2**. DSH APIs used are declared in
+Built against `@deepseek-ai/dsh` **0.3.0-rc.5**. DSH APIs used are declared in
 [`packages/core/src/contract/dsh.ts`](packages/core/src/contract/dsh.ts); audit that file when upgrading DSH.
 
 ## Packages
@@ -11,7 +11,7 @@ Built against `@deepseek-ai/dsh` **0.2.0-rc.2**. DSH APIs used are declared in
 | Package | Face | Role |
 |---|---|---|
 | `@dsh-editor/core` | host + client | `ctx.editor`: engine and scope registries, document sync with disk, view state; host save route |
-| `@dsh-editor/text` | client | CodeMirror 6 engine for `.md`, `.py` and other text files, Markdown preview |
+| `@dsh-editor/text` | client | `ctx.editorText`: CodeMirror 6 engine for `.md`, `.py` and other text files; language, feature and preview registries |
 | `@dsh-editor/layout-main` | client | The layout: the document fills the center, a compact AI chat is a right-sidebar tab |
 | `@dsh-editor/context` | host + client | Tells the AI which file is open and what is selected |
 | `@dsh-editor/bundle` | bundle | The template's own DSH bundle (for trying the template; projects ship their own, see `starter/`) |
@@ -27,7 +27,8 @@ running in the background:
 - id: dsh-editor-core
   config:
     enabled: true   # false (default): DSH unchanged
-    scope: session  # session (default): each session separately; workspace: all sessions in a workspace
+    scope: workspace # workspace (default): all sessions in a workspace share the open files, so they
+                     # stay in the center when the conversation changes; session: each session separately
     keepTabs: false # false (default): only the active tab's editor is mounted; true: every tab
                     # activated since it opened stays mounted, hidden, so switching back is instant
                     # and keeps undo history, at the cost of memory (heavy editors add up)
@@ -52,16 +53,37 @@ the template.
 ## Extending
 
 ```ts
-// A project's client plugin: inject: ['editor']
+// A project's client plugin: inject: ['editor', 'editorText']
+editorText.languages.register({ id: 'rust', extensions: ['rs'], load: () => import('@codemirror/lang-rust').then(m => m.rust()) })
+editorText.features.register({ id: 'my-keys', extensions: ['md'], create: ({ path }) => keymap.of([/* ... */]) })
+editorText.previews.register({ id: 'csv-table', extensions: ['csv'], render(text, target) { /* ... */ } })
 editor.engines.register({ id: 'odt', extensions: ['odt'], mount(host, binding) { /* ... */ } })
 editor.scopes.register({ id: 'branch', resolveKey: env => /* ... */ null })
 ```
+
+The text engine opens every extension a language or preview claims, and every whole file name
+listed in `filenames` (`Dockerfile`, `.gitignore`; matched without case). A language's `load` may
+return a promise, so a grammar loads only once a file needs it. Features are CodeMirror
+extensions (keymaps, linters, themes) for the listed extensions and file names, or for every text
+file when both are omitted; they come before the template's defaults, so they win at equal
+precedence. For one file, a registration naming it wins over one claiming its extension
+(`CMakeLists.txt` over `txt`); among equals, a later language or preview shadows an earlier one,
+the template's own included, until it unregisters. Registrations apply to editors mounted after
+them. Engines (`editor.engines.register`) take `filenames` the same way.
+
+CodeMirror refuses extensions made by a second copy of its modules, so a project does not bundle
+`@codemirror/state`, `view`, `language` and the other modules listed in
+`@dsh-editor/text/package.json#dshEditor.sharedModules`: its build resolves them to
+`require('@dsh-editor/text').codemirror[id]`, declared in `dsh.client.external` (see
+`starter/scripts/build.mjs`). Other CodeMirror packages (`@codemirror/lang-rust`, …) are bundled
+and build on the shared ones. An extension CodeMirror refuses is skipped with a console error
+instead of breaking the editor.
 
 An engine mounts into a DOM element and talks to the document only through its `EngineBinding`
 (`onLocalChange`, `save`, `applyExternal`). Saving, conflict handling and reloads are the core's job.
 
 The core reads and saves text only. An engine for another format (`.odt`, `.docx`, …) registers as
-self-managed and handles its file itself; the core resolves it by extension and mounts it in the
+self-managed and handles its file itself; the core resolves it by name or extension and mounts it in the
 center, and does nothing else for it (no reads, saves, status line or conflict prompt):
 
 ```ts
@@ -133,6 +155,6 @@ A project replaces the last line with its own package (`pnpm install-command` in
   added on the step a user message enters and only when it changed since the last one in the
   session. The browser mirrors it to the host via `POST /dsh-editor/context`, because DSH 0.2 has
   no client hook on outgoing messages. A selection is cut to 2000 characters.
-- DSH 0.2 offers no write API to plugins, so saving uses the authenticated route
+- DSH 0.3 offers no write API to plugins, so saving uses the authenticated route
   `POST /dsh-editor/write`, confined to the session's workspace. It is untested on the DSH
   desktop app, which reaches routes through an IPC bridge.

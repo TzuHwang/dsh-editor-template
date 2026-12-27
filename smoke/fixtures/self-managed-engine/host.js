@@ -4,17 +4,17 @@
 import { writeFile } from 'node:fs/promises'
 
 export const name = 'dsh-editor-smoke-self-managed'
-export const inject = ['webServer', 'connection', 'fs']
+export const inject = ['webServer', 'fs']
 export const WRITE_ROUTE = '/dsh-editor-smoke/write'
 
 export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
+    auth: 'required',
     path: WRITE_ROUTE,
-    handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        res.statusCode = rejection
+    handler: async (req, res, peer) => {
+      if (peer?.principal.kind !== 'owner') {
+        res.statusCode = 403
         res.end()
         return
       }

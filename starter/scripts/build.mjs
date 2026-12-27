@@ -1,9 +1,11 @@
 // Builds one workspace package into the two faces DSH loads:
 //   src/host.ts   -> lib/host.js    ESM, loaded by the host Loader (every dependency external)
 //   src/client.ts -> lib/client.js  closure-factory bundle served under /plugins
-// Copied from dsh-editor-template/scripts/build-package.mjs. Run: `pnpm build`.
+// Based on dsh-editor-template/scripts/build-package.mjs, plus the CodeMirror
+// mapping below. Run: `pnpm build`.
 import { build } from 'esbuild'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
 const cwd = process.cwd()
@@ -27,7 +29,26 @@ if (hostEntry) {
 
 // The shell seeds React and Cordis into the module table; DSH packages resolve
 // there too. Everything else (CodeMirror, marked, ...) is bundled privately.
-const CLIENT_EXTERNAL = ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/*']
+const CLIENT_EXTERNAL = ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/*', '@dsh-editor/text']
+
+// CodeMirror refuses extensions made by a second copy of its modules, so imports of the
+// modules @dsh-editor/text carries resolve to its copies at run time
+// (require('@dsh-editor/text').codemirror[id]; package.json#dsh.client.external lists it).
+// Other CodeMirror packages, e.g. @codemirror/lang-rust, are bundled and build on these.
+const sharedModules = JSON.parse(readFileSync(
+  createRequire(resolve(cwd, 'package.json')).resolve('@dsh-editor/text/package.json'), 'utf8',
+)).dshEditor.sharedModules
+const sharedCodeMirror = {
+  name: 'dsh-editor-shared-codemirror',
+  setup(build) {
+    build.onResolve({ filter: /^@(codemirror|lezer)\// }, args =>
+      sharedModules.includes(args.path) ? { path: args.path, namespace: 'dsh-editor-shared' } : undefined)
+    build.onLoad({ filter: /.*/, namespace: 'dsh-editor-shared' }, args => ({
+      contents: `module.exports = require('@dsh-editor/text').codemirror[${JSON.stringify(args.path)}]`,
+      loader: 'js',
+    }))
+  },
+}
 
 const clientEntry = find('src/client')
 if (clientEntry) {
@@ -39,6 +60,7 @@ if (clientEntry) {
     target: 'es2022',
     jsx: 'automatic',
     external: CLIENT_EXTERNAL,
+    plugins: [sharedCodeMirror],
     write: false,
     minify: process.env.NODE_ENV === 'production',
     loader: { '.css': 'text' },

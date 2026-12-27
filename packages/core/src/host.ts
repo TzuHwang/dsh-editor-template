@@ -1,17 +1,19 @@
 /**
  * Host half of @dsh-editor/core: the authenticated save route.
  *
- * The pattern is DSH's own open-in-app plugin: register a named route on
- * `ctx.webServer` and admit only requests `ctx.connection` accepts. Writes are
+ * The pattern is DSH's own open-in-app plugin: a named route on `ctx.webServer`
+ * that DSH authenticates before the handler runs (`auth: 'required'`) and that
+ * serves only the owner, not other peers DSH may admit. Writes are
  * confined to the session's workspace and guarded by the version the editor
  * read, so a concurrent agent write turns into 409 instead of being overwritten.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import z from '@deepseek-ai/schemastery'
+import type { WebServer } from './contract/dsh.ts'
 import { MAX_WRITE_BYTES, WRITE_ROUTE, type WriteRequest } from './write-route.ts'
 
 export const name = 'dsh-editor-core'
-export const inject = ['webServer', 'connection', 'fs', 'sessions', 'sandboxPolicy']
+export const inject = ['webServer', 'fs', 'sessions', 'sandboxPolicy']
 
 /**
  * Editor settings. All are volatile, so the editor's settings page edits
@@ -32,8 +34,8 @@ export const Config = z.object({
   enabled: z.boolean().default(false)
     .description('Editor mode: the document in the center, the AI chat on the right. Off: DSH is unchanged. Takes effect after a reload.')
     .volatile(),
-  scope: z.string().default('session')
-    .description('Which sessions share open files and cursor positions: session (each separately) or workspace (all sessions in a workspace). Takes effect after a reload.')
+  scope: z.string().default('workspace')
+    .description('Which sessions share open files and cursor positions: workspace (all sessions in a workspace; the open files stay when the conversation changes) or session (each separately). Takes effect after a reload.')
     .volatile(),
   keepTabs: z.boolean().default(false)
     .description('Keep open tabs\' editors running in the background: switching tabs is instant and keeps undo history, at the cost of memory. Takes effect after a reload.')
@@ -45,8 +47,7 @@ interface FsTarget { readonly __target: unique symbol }
 interface HostContext {
   effect(factory: () => () => void, label?: string): () => void
   get(name: string): unknown
-  webServer: { register(route: { kind: 'exact'; path: string; handler: (req: IncomingMessage, res: ServerResponse) => Promise<void> }): () => void }
-  connection: { requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined }
+  webServer: WebServer
   fs: {
     resolve(path: string, options?: { cwd?: string }): Promise<FsTarget>
     contains(parent: FsTarget, child: FsTarget): boolean
@@ -116,11 +117,11 @@ async function workspaceRootOf(ctx: HostContext, sessionId: string): Promise<str
 export function apply(ctx: HostContext): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
+    auth: 'required',
     path: WRITE_ROUTE,
-    handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        res.statusCode = rejection
+    handler: async (req, res, peer) => {
+      if (peer?.principal.kind !== 'owner') {
+        res.statusCode = 403
         res.end()
         return
       }

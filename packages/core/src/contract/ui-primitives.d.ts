@@ -2,9 +2,9 @@
  * DSH's shared UI primitives, typed locally like the rest of contract/. The
  * package is part of the Web Client's baseline module table, so a plugin's
  * browser bundle imports it at run time (it is external in our build) and the
- * editor's settings rows look like DSH's own. Verified against 0.2.0-rc.2.
+ * editor's settings rows look like DSH's own. Verified against 0.3.0-rc.5.
  */
-declare module '@deepseek-ai/dsh-client-ui-primitives' {
+declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   import type { ReactNode } from 'react'
 
   export function Switch(props: {

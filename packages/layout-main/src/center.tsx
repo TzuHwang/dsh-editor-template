@@ -2,14 +2,15 @@
  * The center editor: a tab bar over the editor frames. It occupies
  * `main.conversation`, so it receives the selected session (session-maybe).
  *
- * Each frame mounts into its own element inside one host that stays in the
- * page while the center does, so a closing frame that keeps its element
- * (hidden) until it finishes, e.g. a self-managed engine saving, is not cut
- * off. Only the active tab's frame is mounted, or, with `keepTabs`, every tab
- * activated since it opened stays mounted and only the active one shows.
+ * The documents belong to the tabs' scope, not to the session: the frames
+ * live outside this component ({@link CenterFrames}) and are laid over its
+ * anchor, so switching or starting a session within the scope (all sessions
+ * of a workspace by default) keeps the open documents as they are, even when
+ * DSH remounts or drops the center meanwhile.
  */
 import type { TabsState, Translate } from '@dsh-editor/core'
-import { useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
+import type { CenterFrames } from './frames.ts'
 
 export interface CenterProps {
   readonly sessionId?: string
@@ -20,39 +21,14 @@ export interface CenterProps {
   readonly ensureTabs: (scopeKey: string) => void
   readonly activateTab: (scopeKey: string, path: string) => void
   readonly closeTab: (scopeKey: string, path: string) => void
-  /** Mount the editor frame (it carries its own `dshEditor` dictionary). */
-  readonly attach: (host: HTMLElement, sessionId: string, path: string, workspaceRoot: string | undefined) => () => void
+  /** The editor frames, outliving this component. */
+  readonly frames: CenterFrames
   readonly openFiles: () => void
   readonly openChat: () => void
   readonly showFull: () => void
-  /** Keep inactive tabs' frames mounted (the `keepTabs` setting). */
-  readonly keepTabs: boolean
 }
 
 const NO_TABS: TabsState = { open: [], active: null }
-
-/** One mounted frame: its element in the host and its detach function. */
-interface Mounted {
-  readonly element: HTMLDivElement
-  readonly detach: () => void
-}
-
-/** Detach a frame; its element leaves the host once the frame removed everything it kept. */
-function release(mounted: Mounted): void {
-  const { element } = mounted
-  element.style.display = 'none'
-  mounted.detach()
-  if (element.firstChild === null) {
-    element.remove()
-    return
-  }
-  const observer = new MutationObserver(() => {
-    if (element.firstChild !== null) return
-    observer.disconnect()
-    element.remove()
-  })
-  observer.observe(element, { childList: true })
-}
 
 const bar = {
   display: 'flex', alignItems: 'center', gap: 2, padding: '6px 8px 0',
@@ -79,13 +55,12 @@ function basename(path: string): string {
 export function Center(props: CenterProps) {
   const { sessionId, t } = props
   const workspaceRoot = props.useSessions(state => sessionId === undefined ? undefined : state.byId[sessionId]?.cwd)
-  const key = props.scopeKey(sessionId, workspaceRoot)
+  const { ensureTabs, frames } = props
+  const resolved = props.scopeKey(sessionId, workspaceRoot)
+  // A new session's workspace may arrive after the session does: keep the documents on screen meanwhile.
+  const key = resolved ?? (sessionId !== undefined && workspaceRoot === undefined ? frames.scope : null)
   const tabs = props.useTabs(snapshot => key === null ? NO_TABS : snapshot[key] ?? NO_TABS)
-  const host = useRef<HTMLDivElement>(null)
-  const { ensureTabs, attach, keepTabs } = props
-  /** Mounted frames by path, all for `framesFor`. */
-  const frames = useRef(new Map<string, Mounted>())
-  const framesFor = useRef<string | undefined>(undefined)
+  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (key !== null) ensureTabs(key)
@@ -94,33 +69,10 @@ export function Center(props: CenterProps) {
   const active = tabs.active
   const open = tabs.open
   useEffect(() => {
-    const mounted = frames.current
-    if (framesFor.current !== sessionId) {
-      for (const frame of mounted.values()) release(frame)
-      mounted.clear()
-      framesFor.current = sessionId
-    }
-    for (const [path, frame] of mounted) {
-      const wanted = path === active || (keepTabs && open.includes(path))
-      if (!wanted) {
-        release(frame)
-        mounted.delete(path)
-      }
-    }
-    if (host.current !== null && sessionId !== undefined && active !== null && !mounted.has(active)) {
-      const element = document.createElement('div')
-      element.style.height = '100%'
-      host.current.append(element)
-      mounted.set(active, { element, detach: attach(element, sessionId, active, workspaceRoot) })
-    }
-    for (const [path, frame] of mounted) frame.element.style.display = path === active ? '' : 'none'
-  }, [sessionId, active, open, keepTabs, workspaceRoot, attach])
-
-  // Leaving the center detaches everything.
-  useEffect(() => () => {
-    for (const frame of frames.current.values()) release(frame)
-    frames.current.clear()
-  }, [])
+    if (anchor === null || sessionId === undefined || key === null) return
+    frames.sync(anchor, { key, sessionId, workspaceRoot, active, open })
+    return () => frames.unanchor(anchor)
+  }, [anchor, key, sessionId, workspaceRoot, active, open, frames])
 
   if (sessionId === undefined || key === null) {
     return <div style={{ padding: 32, opacity: 0.7 }}>{t('center.noSession')}</div>
@@ -162,8 +114,8 @@ export function Center(props: CenterProps) {
           <button type="button" style={actionButton} onClick={props.openFiles}>{t('center.openFiles')}</button>
         </div>
       )}
-      {/* Always rendered, never re-keyed: closing frames may still hold elements in it. */}
-      <div ref={host} style={{ flex: 1, minHeight: 0, display: active === null ? 'none' : undefined }} />
+      {/* The frames are laid over this element. */}
+      <div ref={setAnchor} data-testid="dsh-editor-frames-anchor" style={{ flex: 1, minHeight: 0, display: active === null ? 'none' : undefined }} />
     </div>
   )
 }
