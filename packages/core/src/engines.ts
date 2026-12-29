@@ -14,9 +14,9 @@ import type { FileViewState } from './view-state.ts'
 
 /** What an engine receives when it mounts one document. */
 export interface EngineBinding {
-  /** Workspace-relative (or absolute) path; the extension picked this engine. */
+  /** Workspace-relative (or absolute) path; its name or extension picked this engine. */
   readonly path: string
-  /** Lower-case extension without the dot (`md`, `py`). */
+  /** Lower-case extension without the dot (`md`, `py`); `''` for a name without one (`Makefile`). */
   readonly extension: string
   readonly initialText: string
   /** Line separator the file uses; the engine must reproduce it on output. */
@@ -57,6 +57,8 @@ export interface EditorEngine {
   readonly id: string
   /** Lower-case extensions without the dot. */
   readonly extensions: readonly string[]
+  /** Whole file names, matched without case (`Dockerfile`, `.gitignore`); they win over extensions. */
+  readonly filenames?: readonly string[]
   mount(host: HTMLElement, binding: EngineBinding): EngineInstance
 }
 
@@ -67,9 +69,9 @@ export interface EditorEngine {
  */
 export interface SelfManagedBinding {
   readonly sessionId: string
-  /** Workspace-relative (or absolute) path; the extension picked this engine. */
+  /** Workspace-relative (or absolute) path; its name or extension picked this engine. */
   readonly path: string
-  /** Lower-case extension without the dot. */
+  /** Lower-case extension without the dot; `''` for a name without one. */
   readonly extension: string
   /** The session's workspace root, when known. */
   readonly workspaceRoot: string | undefined
@@ -104,6 +106,8 @@ export interface SelfManagedEngine {
   readonly id: string
   /** Lower-case extensions without the dot. */
   readonly extensions: readonly string[]
+  /** Whole file names, matched without case (`Dockerfile`, `.gitignore`); they win over extensions. */
+  readonly filenames?: readonly string[]
   readonly selfManaged: true
   mount(host: HTMLElement, binding: SelfManagedBinding): SelfManagedInstance
 }
@@ -115,15 +119,27 @@ export function isSelfManaged(engine: RegisteredEngine): engine is SelfManagedEn
   return 'selfManaged' in engine && engine.selfManaged === true
 }
 
-/** Lower-case extension without the dot, or `''`. */
+/** The file name of a path. */
+export function basenameOf(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/** Lower-case extension without the dot, or `''` (`Makefile`, and `.gitignore`, a name, not an extension). */
 export function extensionOf(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1)
+  const name = basenameOf(path)
   const dot = name.lastIndexOf('.')
   return dot <= 0 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
+/** Whether `names` lists the file name of `path`, without case. */
+export function namesFile(names: readonly string[] | undefined, path: string): boolean {
+  const name = basenameOf(path).toLowerCase()
+  return names?.some(listed => listed.toLowerCase() === name) === true
+}
+
 /**
- * The registered engines. A later registration claiming the same extension
+ * The registered engines. An engine naming the file wins over one claiming its
+ * extension (`CMakeLists.txt` over `txt`). Among equals, a later registration
  * shadows an earlier one until it unregisters, so a project can replace the
  * template's engine for one format.
  */
@@ -141,13 +157,17 @@ export class EngineRegistry {
     }
   }
 
-  /** The engine for a path, or undefined when no engine claims its extension. */
+  /** The engine for a path, or undefined when no engine claims its name or extension. */
   resolve(path: string): RegisteredEngine | undefined {
     const extension = extensionOf(path)
-    if (extension === '') return undefined
+    return this.latest(engine => namesFile(engine.filenames, path))
+      ?? (extension === '' ? undefined : this.latest(engine => engine.extensions.includes(extension)))
+  }
+
+  private latest(claims: (engine: RegisteredEngine) => boolean): RegisteredEngine | undefined {
     for (let i = this.engines.length - 1; i >= 0; i--) {
       const engine = this.engines[i]!
-      if (engine.extensions.includes(extension)) return engine
+      if (claims(engine)) return engine
     }
     return undefined
   }

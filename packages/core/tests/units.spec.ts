@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSessionFileAddress } from '../src/contract/dsh.ts'
+import { parseSessionFileAddress, workspacePath } from '../src/contract/dsh.ts'
 import { diffText } from '../src/diff.ts'
 import { EngineRegistry, extensionOf, isSelfManaged, type EditorEngine, type SelfManagedEngine } from '../src/engines.ts'
 import { ScopeRegistry, sessionScope, workspaceScope } from '../src/scopes.ts'
@@ -83,6 +83,21 @@ describe('EngineRegistry', () => {
     expect(registry.resolve('a.docx')).toBeUndefined()
   })
 
+  it('resolves whole file names, without case, ahead of extensions', () => {
+    const registry = new EngineRegistry()
+    registry.register({ ...engine('text', ['txt']), filenames: ['Dockerfile', '.gitignore'] })
+    expect(registry.resolve('build/dockerfile')?.id).toBe('text')
+    expect(registry.resolve('.gitignore')?.id).toBe('text')
+    expect(registry.resolve('src/Makefile')).toBeUndefined()
+    // A name is more specific than an extension, whichever registered later.
+    registry.register({ ...engine('cmake', []), filenames: ['CMakeLists.txt'] })
+    const dispose = registry.register(engine('fancy-txt', ['txt']))
+    expect(registry.resolve('CMakeLists.txt')?.id).toBe('cmake')
+    expect(registry.resolve('notes.txt')?.id).toBe('fancy-txt')
+    dispose()
+    expect(registry.resolve('notes.txt')?.id).toBe('text')
+  })
+
   it('extensionOf ignores directories with dots', () => {
     expect(extensionOf('a.b/c')).toBe('')
     expect(extensionOf('a.b/c.TS')).toBe('ts')
@@ -90,14 +105,14 @@ describe('EngineRegistry', () => {
 })
 
 describe('ScopeRegistry', () => {
-  it('resolves keys per strategy and falls back to session for unknown ids', () => {
+  it('resolves keys per strategy and falls back to workspace for unknown ids', () => {
     const registry = new ScopeRegistry()
     registry.register(workspaceScope)
     registry.register(sessionScope)
     const env = { workspaceRoot: 'C:/ws', sessionId: 's1' }
     expect(registry.get('workspace').resolveKey(env)).toBe('workspace:C:/ws')
     expect(registry.get('session').resolveKey(env)).toBe('session:s1')
-    expect(registry.get('nope').id).toBe('session')
+    expect(registry.get('nope').id).toBe('workspace')
     expect(registry.get('workspace').resolveKey({ workspaceRoot: undefined, sessionId: 's1' })).toBeNull()
   })
 
@@ -146,6 +161,21 @@ describe('ViewStateStore', () => {
   })
 })
 
+describe('workspacePath', () => {
+  it('makes a path inside the workspace relative', () => {
+    expect(workspacePath('C:/work/docs/a.md', 'C:\\work')).toBe('docs/a.md')
+    expect(workspacePath('c:/Work/a.md', 'C:\\work\\')).toBe('a.md')
+    expect(workspacePath('/home/me/a.md', '/home/me')).toBe('a.md')
+  })
+  it('keeps every other path as given', () => {
+    expect(workspacePath('docs/a.md', 'C:\\work')).toBe('docs/a.md')
+    expect(workspacePath('C:/work2/a.md', 'C:\\work')).toBe('C:/work2/a.md')
+    expect(workspacePath('C:/work/../a.md', 'C:\\work')).toBe('C:/work/../a.md')
+    expect(workspacePath('/home/Me/a.md', '/home/me')).toBe('/home/Me/a.md')
+    expect(workspacePath('C:/work/a.md', undefined)).toBe('C:/work/a.md')
+  })
+})
+
 describe('parseSessionFileAddress', () => {
   it('decodes session addresses and refuses others', () => {
     expect(parseSessionFileAddress('dsh-resource://file/session/s%201/docs/a%23b.md'))
@@ -165,6 +195,23 @@ describe('ViewStateStore tabs', () => {
       removeItem: key => { data.delete(key) },
     }
   }
+
+  it('seeds a scope with nothing stored from the first source with open tabs', () => {
+    const data = new Map<string, string>()
+    const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) }, removeItem: (key: string) => { data.delete(key) } }
+    const before = new ViewStateStore(storage)
+    before.openTab('session:old', 'a.odt')
+    const store = new ViewStateStore(storage)
+    store.seed('workspace:w', ['session:new', 'session:old'])
+    store.ensureTabs('workspace:w')
+    expect(store.getTabsSnapshot()['workspace:w']).toEqual({ open: ['a.odt'], active: 'a.odt' })
+    // A scope with its own state keeps it.
+    store.closeTab('workspace:w', 'a.odt')
+    const later = new ViewStateStore(storage)
+    later.seed('workspace:w', ['session:old'])
+    later.ensureTabs('workspace:w')
+    expect(later.getTabsSnapshot()['workspace:w']).toEqual({ open: [], active: null })
+  })
 
   it('opens, activates and closes tabs, persisting them with the scope', () => {
     const storage = memory()

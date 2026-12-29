@@ -18,6 +18,7 @@ import type { CordisContext, EditorService, Translate } from '@dsh-editor/core'
 import { CHAT_TAB_KIND as CHAT_KIND, LEGACY_EDITOR_TAB_KIND, REDIRECT_TAB_KIND as REDIRECT_KIND } from '@dsh-editor/core/kinds'
 import { useEffect } from 'react'
 import { Center } from './center.tsx'
+import { CenterFrames } from './frames.ts'
 import { Chat, type LayoutMode } from './chat.tsx'
 import { en, zh } from './locales.ts'
 
@@ -106,6 +107,9 @@ function mount(ctx: CordisContext, editor: EditorService): () => void {
   const frameT = locale.bind(FRAME_NS)
   const disposers: (() => void)[] = []
 
+  /** The center keeps its documents while the conversation changes; their AI context follows it. */
+  const shownSession = { getSnapshot: () => current.getSnapshot().key, subscribe: (listener: () => void) => current.subscribe(listener) }
+
   const workspaceRootOf = (sessionId: string | undefined): string | undefined =>
     sessionId === undefined ? undefined : sessions.list.getSnapshot().byId[sessionId]?.cwd
 
@@ -126,6 +130,35 @@ function mount(ctx: CordisContext, editor: EditorService): () => void {
     syncCenter()
     for (const listener of modeListeners) listener()
   }
+  /** The center's frames outlive its registration: no session selected (a new one starting) only hides them. */
+  const frames = new CenterFrames(
+    (host, sessionId, path, workspaceRoot) =>
+      editor.attachFrame(host, { address: editor.addressFor(sessionId, path), workspaceRoot, t: frameT, shownSession }),
+    // Settings apply per page load.
+    editor.settings.getSnapshot()?.keepTabs === true,
+    document,
+  )
+  disposers.push(() => frames.dispose())
+  /** The session the center showed before the current one. */
+  let previousSession: string | undefined
+  let lastSession: string | undefined
+  disposers.push(watch([current], () => {
+    const key = current.getSnapshot().key
+    if (key === undefined || key === lastSession) return
+    previousSession = lastSession
+    lastSession = key
+  }))
+  /**
+   * Where a scope with nothing stored takes its first tabs from: the per-session state of the
+   * sessions it covers, the one on screen and the one before it first (a new session).
+   */
+  const seedSources = (key: string): string[] => {
+    const byId = sessions.list.getSnapshot().byId
+    const ids = [current.getSnapshot().key, previousSession, ...Object.keys(byId)]
+      .filter((id): id is string => id !== undefined && editor.scopeKey(id, byId[id]?.cwd) === key)
+    const sessionScope = editor.scopes.get('session')
+    return [...new Set(ids)].flatMap(id => sessionScope.resolveKey({ sessionId: id, workspaceRoot: byId[id]?.cwd }) ?? [])
+  }
   let disposeCenter: (() => void) | undefined
   let disposeBack: (() => void) | undefined
 
@@ -141,16 +174,16 @@ function mount(ctx: CordisContext, editor: EditorService): () => void {
       locale: NS,
       inject: () => ({
         scopeKey: (sessionId: string | undefined, workspaceRoot: string | undefined) => editor.scopeKey(sessionId, workspaceRoot),
-        ensureTabs: (key: string) => editor.viewState.ensureTabs(key),
+        ensureTabs: (key: string) => {
+          editor.viewState.seed(key, seedSources(key))
+          editor.viewState.ensureTabs(key)
+        },
         activateTab: (key: string, path: string) => editor.viewState.activateTab(key, path),
         closeTab: (key: string, path: string) => editor.viewState.closeTab(key, path),
-        attach: (host: HTMLElement, sessionId: string, path: string, workspaceRoot: string | undefined) =>
-          editor.attachFrame(host, { address: editor.addressFor(sessionId, path), workspaceRoot, t: frameT }),
+        frames,
         openFiles,
         openChat,
         showFull,
-        // Settings apply per page load.
-        keepTabs: editor.settings.getSnapshot()?.keepTabs === true,
         hooks: { tabs: { getSnapshot: editor.viewState.getTabsSnapshot, subscribe: editor.viewState.subscribe } },
       }),
     },
@@ -211,9 +244,10 @@ function mount(ctx: CordisContext, editor: EditorService): () => void {
   const openInCenter = (sessionId: string, address: string): void => {
     const file = editor.parseAddress(address)
     if (file === undefined) return
-    const key = editor.scopeKey(sessionId, workspaceRootOf(sessionId))
+    const root = workspaceRootOf(sessionId)
+    const key = editor.scopeKey(sessionId, root)
     if (key === null) return
-    editor.viewState.openTab(key, file.path)
+    editor.viewState.openTab(key, editor.workspacePath(file.path, root))
     if (mode === 'full') back()
   }
   disposers.push(tabs.register({

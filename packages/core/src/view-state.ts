@@ -131,6 +131,30 @@ export class ViewStateStore {
     return () => { this.listeners.delete(listener) }
   }
 
+  /**
+   * Start a scope that has nothing stored with another scope's state: the first of `sources`
+   * with open tabs. A changed scope strategy (each session → its workspace) keeps the files the
+   * user had open instead of starting empty. Call before the scope is first read.
+   */
+  seed(scopeKey: string, sources: readonly string[]): void {
+    if (this.cache.has(scopeKey) || this.stored(scopeKey)) return
+    for (const source of sources) {
+      if (source === scopeKey) continue
+      const state = this.load(source)
+      if (state.tabs.open.length === 0) continue
+      this.save(scopeKey, state)
+      return
+    }
+  }
+
+  private stored(scopeKey: string): boolean {
+    try {
+      return this.storage?.getItem(STORAGE_PREFIX + scopeKey) != null
+    } catch {
+      return false
+    }
+  }
+
   /** Make a scope's tabs part of the snapshot (call from an effect, not during render). */
   ensureTabs(scopeKey: string): void {
     if (scopeKey in this.tabsSnapshot) return

@@ -166,6 +166,9 @@ importers:
 
   packages/text:
     devDependencies:
+      '@codemirror/autocomplete':
+        specifier: ^6.18.0
+        version: 6.20.3
       '@codemirror/commands':
         specifier: ^6.8.0
         version: 6.11.1
@@ -178,6 +181,9 @@ importers:
       '@codemirror/language':
         specifier: ^6.11.0
         version: 6.12.4
+      '@codemirror/lint':
+        specifier: ^6.8.0
+        version: 6.9.7
       '@codemirror/search':
         specifier: ^6.5.0
         version: 6.7.2
@@ -190,6 +196,15 @@ importers:
       '@dsh-editor/core':
         specifier: workspace:*
         version: link:../core
+      '@lezer/common':
+        specifier: ^1.2.0
+        version: 1.5.3
+      '@lezer/highlight':
+        specifier: ^1.2.0
+        version: 1.2.5
+      '@lezer/lr':
+        specifier: ^1.4.0
+        version: 1.4.10
       dompurify:
         specifier: ^3.2.0
         version: 3.4.16
