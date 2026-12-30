@@ -1,6 +1,6 @@
 {
   "name": "@dsh-editor/text",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "lib/host.js",
@@ -12,12 +12,19 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib/", "src/"],
-  "scripts": { "build": "node ../../scripts/build-package.mjs" },
+  "files": [
+    "lib/",
+    "src/"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs"
+  },
   "dsh": {
     "client": {
       "platform": "web",
-      "inject": ["@dsh-editor/core"]
+      "inject": [
+        "@dsh-editor/core"
+      ]
     }
   },
   "dshEditor": {
@@ -38,7 +45,9 @@
     "@codemirror/state": "^6.5.0"
   },
   "peerDependenciesMeta": {
-    "@codemirror/state": { "optional": true }
+    "@codemirror/state": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.18.0",
@@ -50,7 +59,7 @@
     "@codemirror/search": "^6.5.0",
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.38.0",
-    "@dsh-editor/core": "workspace:*",
+    "@dsh-editor/core": "github:TzuHwang/dsh-editor-template#v0.2.0-dist&path:/packages/core",
     "@lezer/common": "^1.2.0",
     "@lezer/highlight": "^1.2.0",
     "@lezer/lr": "^1.4.0",

@@ -1,6 +1,6 @@
 {
   "name": "@dsh-editor/bundle",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DSH bundle: a text editor in the center with the AI chat beside it (off until enabled in its settings).",
   "type": "module",
@@ -11,11 +11,5 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
-  },
-  "dependencies": {
-    "@dsh-editor/context": "workspace:*",
-    "@dsh-editor/core": "workspace:*",
-    "@dsh-editor/text": "workspace:*",
-    "@dsh-editor/layout-main": "workspace:*"
   }
 }

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../src/host.ts"],
+  "sourcesContent": ["// Host entry: browser-only package. The row exists so DSH discovers the\r\n// package's `dsh.client` face.\r\nexport const name = 'dsh-editor-text'\r\nexport function apply(): void {}\r\n"],
+  "mappings": ";AAEO,IAAM,OAAO;AACb,SAAS,QAAc;AAAC;",
+  "names": []
+}
